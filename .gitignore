@@ -7,3 +7,9 @@
 /build
 /captures
 .externalNativeBuild
+*.jks
+*.keystore
+*.pem
+pepk*.jar
+*signing_key*.zip
+encrypted_private_key*

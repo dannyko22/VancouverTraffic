@@ -4,3 +4,8 @@ MAPS_API_KEY=YOUR_GOOGLE_MAPS_API_KEY
 # Optional: set your production AdMob App ID and Banner Ad Unit ID for release builds
 # ADMOB_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
 # ADMOB_BANNER_UNIT_ID=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
+# Optional: release signing config for Play Store builds
+# RELEASE_STORE_FILE=your-keystore.jks
+# RELEASE_STORE_PASSWORD=
+# RELEASE_KEY_ALIAS=
+# RELEASE_KEY_PASSWORD=
