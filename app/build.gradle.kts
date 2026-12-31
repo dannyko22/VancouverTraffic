@@ -43,8 +43,8 @@ android {
         applicationId = "com.vancouvertraffic"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "6.0.1"
+        versionCode = 10
+        versionName = "6.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey

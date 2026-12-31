@@ -1,6 +1,7 @@
 package com.vancouvertraffic
 
 import android.app.Application
+import android.util.Log
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -9,6 +10,9 @@ import com.google.android.gms.ads.MobileAds
 import com.vancouvertraffic.data.CameraCache
 import com.vancouvertraffic.data.CameraRepository
 import com.vancouvertraffic.data.VancouverCameraApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class VancouverTrafficApp : Application(), SingletonImageLoader.Factory {
 
@@ -21,9 +25,15 @@ class VancouverTrafficApp : Application(), SingletonImageLoader.Factory {
         )
     }
 
+    private val _isMobileAdsInitialized = MutableStateFlow(false)
+    val isMobileAdsInitialized: StateFlow<Boolean> = _isMobileAdsInitialized.asStateFlow()
+
     override fun onCreate() {
         super.onCreate()
-        MobileAds.initialize(this)
+        MobileAds.initialize(this) { status ->
+            Log.d("AdMobBanner", "MobileAds initialized: ${status.adapterStatusMap.keys}")
+            _isMobileAdsInitialized.value = true
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
