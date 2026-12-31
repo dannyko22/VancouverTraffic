@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,8 +88,11 @@ import com.vancouvertraffic.data.CameraSource
 import com.vancouvertraffic.data.TrafficCamera
 import com.vancouvertraffic.ui.components.AboutDialog
 import com.vancouvertraffic.ui.components.AdMobBanner
+import com.vancouvertraffic.ui.components.CameraClusterer
 import com.vancouvertraffic.ui.components.CameraDetailSheet
 import com.vancouvertraffic.ui.components.CameraListSheet
+import com.vancouvertraffic.ui.components.ClusterBadgeCache
+import com.vancouvertraffic.ui.components.MapClusterItem
 import com.vancouvertraffic.ui.components.MapMarkerFactory
 import com.vancouvertraffic.ui.theme.AmberGold
 import com.vancouvertraffic.ui.theme.EvergreenTeal
@@ -153,16 +157,32 @@ fun TrafficMapScreen(
         if (isMapLoaded) MapMarkerFactory.createIcons(density) else null
     }
 
-    val darkMapStyle = remember(context, isDarkTheme) {
-        if (isDarkTheme) {
-            runCatching { MapStyleOptions.loadRawResourceStyle(context, R.raw.map_style_dark) }.getOrNull()
-        } else {
-            null
-        }
+    val clusterBadgeCache = remember(isMapLoaded, density) {
+        if (isMapLoaded) ClusterBadgeCache(density) else null
+    }
+
+    val mapStyle = remember(context, isDarkTheme) {
+        val styleRes = if (isDarkTheme) R.raw.map_style_dark else R.raw.map_style_light
+        runCatching { MapStyleOptions.loadRawResourceStyle(context, styleRes) }.getOrNull()
     }
 
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(VANCOUVER_CENTER, 12.2f)
+    }
+
+    // Quantize zoom to 0.5 steps so clusters update cleanly without jitter
+    val quantizedZoom by remember {
+        derivedStateOf {
+            ((cameraPositionState.position.zoom * 2f).toInt()) / 2f
+        }
+    }
+
+    val clusterItems = remember(state.visibleCameras, quantizedZoom, state.selectedCamera?.id) {
+        CameraClusterer.cluster(
+            cameras = state.visibleCameras,
+            zoom = quantizedZoom,
+            selectedCameraId = state.selectedCamera?.id
+        )
     }
 
     fun focusOnCamera(camera: TrafficCamera) {
@@ -195,7 +215,7 @@ fun TrafficMapScreen(
                 properties = MapProperties(
                     isTrafficEnabled = state.showTrafficLayer,
                     isMyLocationEnabled = hasLocationPermission,
-                    mapStyleOptions = darkMapStyle
+                    mapStyleOptions = mapStyle
                 ),
                 uiSettings = MapUiSettings(
                     myLocationButtonEnabled = false,
@@ -207,51 +227,99 @@ fun TrafficMapScreen(
                 ),
                 contentPadding = PaddingValues(top = 120.dp, bottom = 72.dp)
             ) {
-                state.visibleCameras.forEach { camera ->
-                    val isSelected = state.selectedCamera?.id == camera.id
-                    val isFav = camera.id in state.favorites
-                    val markerState = rememberUpdatedMarkerState(
-                        position = LatLng(camera.latitude, camera.longitude)
-                    )
-                    val icon = markerIcons?.let { icons ->
-                        when {
-                            isSelected -> icons.selected
-                            isFav -> icons.favorite
-                            camera.source == CameraSource.DRIVEBC -> icons.driveBc
-                            else -> icons.normal
+                clusterItems.forEach { item ->
+                    when (item) {
+                        is MapClusterItem.Cluster -> {
+                            val markerState = rememberUpdatedMarkerState(position = item.position)
+                            val badgeIcon = clusterBadgeCache?.getBadge(item.count)
+                            Marker(
+                                state = markerState,
+                                icon = badgeIcon,
+                                zIndex = 2.5f,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    coroutineScope.launch {
+                                        val isSamePoint =
+                                            item.bounds.northeast.latitude == item.bounds.southwest.latitude &&
+                                                item.bounds.northeast.longitude == item.bounds.southwest.longitude
+                                        if (isSamePoint) {
+                                            cameraPositionState.animate(
+                                                CameraUpdateFactory.newLatLngZoom(
+                                                    item.position,
+                                                    (cameraPositionState.position.zoom + 2.5f).coerceAtMost(16.5f)
+                                                ),
+                                                durationMs = 420
+                                            )
+                                        } else {
+                                            runCatching {
+                                                cameraPositionState.animate(
+                                                    CameraUpdateFactory.newLatLngBounds(item.bounds, 160),
+                                                    durationMs = 420
+                                                )
+                                            }.onFailure {
+                                                cameraPositionState.animate(
+                                                    CameraUpdateFactory.newLatLngZoom(
+                                                        item.position,
+                                                        (cameraPositionState.position.zoom + 2f).coerceAtMost(16f)
+                                                    ),
+                                                    durationMs = 420
+                                                )
+                                            }
+                                        }
+                                    }
+                                    true
+                                }
+                            )
+                        }
+
+                        is MapClusterItem.Single -> {
+                            val camera = item.camera
+                            val isSelected = state.selectedCamera?.id == camera.id
+                            val isFav = camera.id in state.favorites
+                            val markerState = rememberUpdatedMarkerState(position = item.position)
+                            val icon = markerIcons?.let { icons ->
+                                when {
+                                    isSelected -> icons.selected
+                                    isFav -> icons.favorite
+                                    camera.source == CameraSource.DRIVEBC -> icons.driveBc
+                                    else -> icons.normal
+                                }
+                            }
+                            Marker(
+                                state = markerState,
+                                title = camera.name,
+                                snippet = camera.area,
+                                icon = icon,
+                                zIndex = when {
+                                    isSelected -> 3f
+                                    isFav -> 2f
+                                    else -> 1f
+                                },
+                                onClick = {
+                                    focusOnCamera(camera)
+                                    true
+                                }
+                            )
                         }
                     }
-                    Marker(
-                        state = markerState,
-                        title = camera.name,
-                        snippet = camera.area,
-                        icon = icon,
-                        zIndex = when {
-                            isSelected -> 3f
-                            isFav -> 2f
-                            else -> 1f
-                        },
-                        onClick = {
-                            focusOnCamera(camera)
-                            true
-                        }
-                    )
                 }
             }
 
-            // Floating Top Search Bar + Neighborhood Filter Pills
+            // Floating Top Search Bar + Full-Bleed Neighborhood Filter Pills
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(vertical = 10.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                     shadowElevation = 8.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -327,7 +395,7 @@ fun TrafficMapScreen(
                     }
                 }
 
-                // Sleek Filter Pills Row
+                // Sleek Full-Bleed Filter Pills Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -335,6 +403,7 @@ fun TrafficMapScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Spacer(modifier = Modifier.width(6.dp))
                     FloatingFilterPill(
                         label = "All",
                         selected = !state.showFavoritesOnly && state.selectedArea == null && state.sourceFilter == SourceFilter.ALL,
@@ -411,6 +480,7 @@ fun TrafficMapScreen(
                             }
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
 
                 // Search suggestions dropdown
@@ -422,6 +492,7 @@ fun TrafficMapScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
                             .padding(top = 8.dp)
                             .heightIn(max = 270.dp),
                         shape = RoundedCornerShape(20.dp),
