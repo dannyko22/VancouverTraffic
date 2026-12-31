@@ -1,0 +1,6 @@
+# Copy to local.properties (gitignored) and fill in your values.
+# sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
+MAPS_API_KEY=YOUR_GOOGLE_MAPS_API_KEY
+# Optional: set your production AdMob App ID and Banner Ad Unit ID for release builds
+# ADMOB_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+# ADMOB_BANNER_UNIT_ID=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
